@@ -1,0 +1,1 @@
+gcc example.c -O0 -Wall -Wextra -o example 
