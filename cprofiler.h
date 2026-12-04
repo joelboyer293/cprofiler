@@ -49,10 +49,11 @@ struct CProfilerNode {
     cprofiler_push(label); \
     const char* CPROFILER_CONCAT(cprofiler_zone_, __LINE__) __attribute__((cleanup(cprofiler_end_))) = (label)
 
-void cprofiler_init(uint64_t size);
+void cprofiler_create(uint64_t n_events);
 void cprofiler_push(const char* label);
 CProfilerNode* cprofiler_get_call_tree();
 char* cprofiler_get_call_tree_str(CProfilerNode* tree_root);
+void cprofiler_destroy();
 static inline void cprofiler_end_(const char** unused) {
     (void)unused; cprofiler_push("_END_");
 }
@@ -66,7 +67,7 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
 // Profiler ---
     static CProfilerContext cprofiler_;
 
-    void cprofiler_init(uint64_t n_events) {
+    void cprofiler_create(uint64_t n_events) {
         cprofiler_.arena  = cprofiler_arena_alloc(n_events * sizeof(CProfilerEvent) + 1024*1024);
         cprofiler_.events = cprofiler_arena_push(cprofiler_.arena, n_events * sizeof(CProfilerEvent));
 
@@ -168,6 +169,10 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
         char* null_character = cprofiler_arena_push(arena, 1);
         *null_character = '\0';
         return result;
+    }
+
+    void cprofiler_destroy() {
+        free(cprofiler_.arena);
     }
 
 // Arena ---

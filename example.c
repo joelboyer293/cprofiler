@@ -34,7 +34,7 @@ float sqrt_sum_loop() {
 }
 
 int main(void) {
-    cprofiler_init(20000);
+    cprofiler_create(20000);
 
     int running = 3;
 
@@ -57,6 +57,6 @@ int main(void) {
         running--;
     }
     
-    //cprofiler_arena_free(arena);
+    cprofiler_destroy();
     return 0;
 }
