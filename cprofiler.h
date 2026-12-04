@@ -28,6 +28,7 @@ typedef struct {
     uint64_t event_cursor;
     uint64_t event_cnt;
     uint64_t event_cap;
+    uint64_t arena_pop_to_pos;
 } CProfilerContext;
 
 typedef struct CProfilerNode CProfilerNode;
@@ -70,6 +71,7 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
         cprofiler_.event_cursor = 0;
         cprofiler_.event_cnt    = 0;
         cprofiler_.event_cap    = n_events;
+        cprofiler_.arena_pop_to_pos = cprofiler_.arena->pos;
     }
 
     void cprofiler_push(const char* label) {
@@ -85,6 +87,8 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
 
     CProfilerNode* cprofiler_get_call_tree() {
         CProfilerArena*  arena = cprofiler_.arena;
+        cprofiler_arena_pop_to(arena, cprofiler_.arena_pop_to_pos);
+
         CProfilerNode*   current_node = cprofiler_arena_push(arena, sizeof(CProfilerNode));
         CProfilerNode*   root         = current_node;
         memset(current_node, 0, sizeof(CProfilerNode));
@@ -150,7 +154,7 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
             else if (current_node->next_sibling != NULL) {
                 current_node = current_node->next_sibling;
             }
-            else if (current_node->parent && current_node->parent->next_sibling != NULL) {
+            else if (current_node->parent != NULL && current_node->parent->next_sibling != NULL) {
                 current_node = current_node->parent->next_sibling;
                 depth--;
             }
@@ -158,7 +162,7 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
                 break;
             }
         }
-        // Put the null character at the end
+        // Put a null character at the end
         char* null_character = cprofiler_arena_push(arena, 1);
         *null_character = '\0';
         return result;
