@@ -3,7 +3,18 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
 #include <time.h>
+#include <stdalign.h>
+
+#define CPROFILER_ARENA_HEADER 64
+#define CPROFILER_ALIGN_POW2(x, a) (((x) + (a) - 1) & ~((uint64_t)(a) - 1))
+
+typedef struct {
+    uint64_t cap;
+    uint64_t pos;
+} CProfilerArena;
 
 typedef struct {
     const char* label;
@@ -11,38 +22,161 @@ typedef struct {
 } CProfilerEvent;
 
 typedef struct {
+    CProfilerArena* arena;
     CProfilerEvent* events;
-    uint64_t cursor;
+
+    uint64_t event_cursor;
+    uint64_t event_cnt;
+    uint64_t event_cap;
 } CProfilerContext;
+
+typedef struct CProfilerNode CProfilerNode;
+struct CProfilerNode {
+    const char* label;
+    uint64_t    time;
+
+    CProfilerNode* parent;
+    CProfilerNode* first_child;
+    CProfilerNode* last_child;
+    CProfilerNode* next_sibling;
+};
 
 #define CPROFILER_CONCAT_(a,b) a##b
 #define CPROFILER_CONCAT(a,b) CPROFILER_CONCAT_(a,b)
-#define CPROFILER_INIT() cprofiler_init()
+#define CPROFILER_FRAME_START() cprofiler_push("_FRAME_")
 #define CPROFILE(label) \
     cprofiler_push(label); \
     const char* CPROFILER_CONCAT(cprofiler_zone_, __LINE__) __attribute__((cleanup(cprofiler_end_))) = (label)
 
-void cprofiler_init(void);
+void cprofiler_init(uint64_t size);
 void cprofiler_push(const char* label);
-
 static inline void cprofiler_end_(const char** unused) {
     (void)unused; cprofiler_push("_END_");
 }
 
+CProfilerArena* cprofiler_arena_alloc(uint64_t size);
+void* cprofiler_arena_push(CProfilerArena* arena, uint64_t size);
+void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
+
 #ifdef CPROFILER_IMPLEMENTATION
+
+// Profiler ---
     static CProfilerContext cprofiler_;
 
-    void cprofiler_init(void) {
-        cprofiler_.events =  malloc(2 * 1024 * 1024); // 2 MB
-        cprofiler_.cursor = 0;
+    void cprofiler_init(uint64_t n_events) {
+        cprofiler_.arena  = cprofiler_arena_alloc(n_events * sizeof(CProfilerEvent) + 1024*1024);
+        cprofiler_.events = cprofiler_arena_push(cprofiler_.arena, n_events * sizeof(CProfilerEvent));
+
+        cprofiler_.event_cursor = 0;
+        cprofiler_.event_cnt    = 0;
+        cprofiler_.event_cap    = n_events;
     }
 
     void cprofiler_push(const char* label) {
+        if (cprofiler_.event_cnt >= cprofiler_.event_cap) {
+            return;
+        }
         struct timespec cprofiler_ts;
         clock_gettime(CLOCK_MONOTONIC, &cprofiler_ts);
-        cprofiler_.events[cprofiler_.cursor].timestamp = cprofiler_ts.tv_sec * 1000000000ull + cprofiler_ts.tv_nsec;
-        cprofiler_.events[cprofiler_.cursor].label = label;
-        cprofiler_.cursor++;
+        cprofiler_.events[cprofiler_.event_cnt].timestamp = cprofiler_ts.tv_sec * 1000000000ull + cprofiler_ts.tv_nsec;
+        cprofiler_.events[cprofiler_.event_cnt].label = label;
+        cprofiler_.event_cnt++;
+    }
+
+    CProfilerNode* cprofiler_get_call_tree() {
+        CProfilerArena*  arena = cprofiler_.arena;
+        CProfilerNode*   current_node = cprofiler_arena_push(arena, sizeof(CProfilerNode));
+        CProfilerNode*   root         = current_node;
+        memset(current_node, 0, sizeof(CProfilerNode));
+        current_node->label = "_ROOT_";
+        
+        int frame_ended    = 0;
+        int max_iterations = 1000;
+        int iterations     = 0;
+        
+        while (!frame_ended && (iterations < max_iterations)) {
+            CProfilerEvent* event = &(cprofiler_.events[cprofiler_.event_cursor++]);
+            if (strcmp(event->label, "_FRAME_") == 0) {
+                frame_ended = 1;
+            }
+            else if (strcmp(event->label, "_END_") == 0) {
+                current_node->time = (event->timestamp - current_node->time);
+                current_node = current_node->parent;
+            }
+            else {
+                CProfilerNode* child_node = cprofiler_arena_push(arena, sizeof(CProfilerNode));
+                memset(child_node, 0, sizeof(CProfilerNode));
+                child_node->parent = current_node;
+                child_node->time   = event->timestamp;
+                child_node->label  = event->label;
+
+                if (current_node->first_child == NULL) {
+                    current_node->first_child = child_node;
+                    current_node->last_child  = child_node;
+                }
+                else {
+                    current_node->last_child->next_sibling = child_node;
+                    current_node->last_child = child_node;
+                }
+                current_node = child_node;
+            }
+            iterations++;
+        }
+        return root;
+    }
+
+    void cprofiler_print_call_tree(CProfilerNode* tree_root) {
+        if (!tree_root->first_child) {
+            return;
+        }
+
+        CProfilerNode* current_node = tree_root->first_child;
+        uint32_t depth = 0;
+
+        while (1) {
+            for (uint32_t d = 0; d < depth; d++) { printf("  "); }
+            printf("%s : %f ms\n", current_node->label, current_node->time / 1000000.0);
+
+            if (current_node->first_child != NULL) {
+                current_node = current_node->first_child;
+                depth++;
+            }
+            else if (current_node->next_sibling != NULL) {
+                current_node = current_node->next_sibling;
+            }
+            else if (current_node->parent && current_node->parent->next_sibling != NULL) {
+                current_node = current_node->parent->next_sibling;
+                depth--;
+            }
+            else {
+                break;
+            }
+        }
+    }
+
+// Arena ---
+    CProfilerArena* cprofiler_arena_alloc(uint64_t size) {
+        CProfilerArena* arena = malloc(size);
+        if (!arena) {
+            return NULL;
+        }
+        arena->cap = size;
+        arena->pos = CPROFILER_ARENA_HEADER;
+        return arena;
+    }
+    void* cprofiler_arena_push(CProfilerArena* arena, uint64_t size) {
+        if (arena->pos + size > arena->cap) {
+            return NULL;
+        }
+        uint64_t initial_pos = arena->pos;
+        arena->pos += size;
+        return (uint8_t*)arena + initial_pos;
+    }
+    void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos) {
+        arena->pos = pos;
+        if (arena->pos < CPROFILER_ARENA_HEADER) {
+            arena->pos = CPROFILER_ARENA_HEADER;
+        }
     }
 
 #endif // CPROFILER_IMPLEMENTATION
