@@ -51,6 +51,8 @@ struct CProfilerNode {
 
 void cprofiler_init(uint64_t size);
 void cprofiler_push(const char* label);
+CProfilerNode* cprofiler_get_call_tree();
+char* cprofiler_get_call_tree_str(CProfilerNode* tree_root);
 static inline void cprofiler_end_(const char** unused) {
     (void)unused; cprofiler_push("_END_");
 }
