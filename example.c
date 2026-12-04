@@ -44,11 +44,14 @@ int main(void) {
         CPROFILE("While Loop");
         printing_loop();
         float ex2 = sqrt_sum_loop(); (void)ex2;
-        int ex1 = sum_loop(); (void)ex1;
+        int   ex1 = sum_loop();      (void)ex1;
  
         CProfilerNode* tree = cprofiler_get_call_tree();
         if (tree) {
-            cprofiler_print_call_tree(tree);
+            char* str = cprofiler_get_call_tree_str(tree);
+            if (str) {
+                printf("%s", str);
+            }
         }
 
         running--;

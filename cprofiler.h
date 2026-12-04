@@ -125,17 +125,23 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
         return root;
     }
 
-    void cprofiler_print_call_tree(CProfilerNode* tree_root) {
+    char* cprofiler_get_call_tree_str(CProfilerNode* tree_root) {
         if (!tree_root->first_child) {
-            return;
+            return NULL;
         }
 
         CProfilerNode* current_node = tree_root->first_child;
         uint32_t depth = 0;
+        const uint32_t indent = 2;
+
+        CProfilerArena* arena = cprofiler_.arena;
+        char* result = (char*)arena + arena->pos;
 
         while (1) {
-            for (uint32_t d = 0; d < depth; d++) { printf("  "); }
-            printf("%s : %f ms\n", current_node->label, current_node->time / 1000000.0);
+            int len   = 1 + snprintf(NULL, 0, "%*s%s : %f ms\n", depth*indent, "", current_node->label, current_node->time / 1000000.0);
+            char* str = cprofiler_arena_push(arena, len);
+            snprintf(str, len, "%*s%s : %f ms\n", depth*indent, "", current_node->label, current_node->time / 1000000.0);
+            arena->pos--; // Get rid of null character
 
             if (current_node->first_child != NULL) {
                 current_node = current_node->first_child;
@@ -152,6 +158,10 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
                 break;
             }
         }
+        // Put the null character at the end
+        char* null_character = cprofiler_arena_push(arena, 1);
+        *null_character = '\0';
+        return result;
     }
 
 // Arena ---
