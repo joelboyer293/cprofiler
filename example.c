@@ -36,7 +36,11 @@ float sqrt_sum_loop() {
 int main(void) {
     cprofiler_create(20000);
 
-    int running = 3;
+    CProfilerArena* my_arena = cprofiler_arena_alloc(1024*1024);
+    char* out_str = (char*)(my_arena) + my_arena->pos;
+    uint64_t frame_cnt = 0;
+
+    int running = 5;
 
     while (running) {
         CPROFILER_FRAME_START();
@@ -46,17 +50,22 @@ int main(void) {
         float ex2 = sqrt_sum_loop(); (void)ex2;
         int   ex1 = sum_loop();      (void)ex1;
  
-        CProfilerNode* tree = cprofiler_get_call_tree();
+        CProfilerNode* tree = cprofiler_get_call_tree(NULL);
         if (tree) {
-            char* str = cprofiler_get_call_tree_str(tree);
-            if (str) {
-                printf("%s", str);
-            }
+            char* s = cprofiler_get_call_tree_str(my_arena, tree); (void)s;
+            frame_cnt++;
         }
 
         running--;
     }
-    
+
+    printf("\n--- My arena ---\n");
+    for (uint64_t i = 0; i < frame_cnt; i++) {
+        int len = 1 + printf("%s", out_str);
+        out_str += len;
+    }
+
+    free(my_arena);
     cprofiler_destroy();
     return 0;
 }

@@ -51,8 +51,8 @@ struct CProfilerNode {
 
 void cprofiler_create(uint64_t n_events);
 void cprofiler_push(const char* label);
-CProfilerNode* cprofiler_get_call_tree();
-char* cprofiler_get_call_tree_str(CProfilerNode* tree_root);
+CProfilerNode* cprofiler_get_call_tree(CProfilerArena* user_arena);
+char* cprofiler_get_call_tree_str(CProfilerArena* user_arena, CProfilerNode* tree_root);
 void cprofiler_destroy();
 static inline void cprofiler_end_(const char** unused) {
     (void)unused; cprofiler_push("_END_");
@@ -88,9 +88,13 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
         cprofiler_.event_cnt++;
     }
 
-    CProfilerNode* cprofiler_get_call_tree() {
-        CProfilerArena*  arena = cprofiler_.arena;
+    // Writes the call tree to the arena provided. If NULL, writes it in temporarily in profiler arena
+    CProfilerNode* cprofiler_get_call_tree(CProfilerArena* user_arena) {
+        CProfilerArena* arena = cprofiler_.arena;
         cprofiler_arena_pop_to(arena, cprofiler_.arena_pop_to_pos);
+        if (user_arena) {
+            arena = user_arena;
+        }
 
         CProfilerNode*   current_node = cprofiler_arena_push(arena, sizeof(CProfilerNode));
         CProfilerNode*   root         = current_node;
@@ -132,7 +136,8 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
         return root;
     }
 
-    char* cprofiler_get_call_tree_str(CProfilerNode* tree_root) {
+    // Writes the string to the arena provided. If NULL, writes it in temporarily in profiler arena
+    char* cprofiler_get_call_tree_str(CProfilerArena* user_arena, CProfilerNode* tree_root) {
         if (!tree_root->first_child) {
             return NULL;
         }
@@ -142,6 +147,9 @@ void cprofiler_arena_pop_to(CProfilerArena* arena, uint64_t pos);
         const uint32_t indent = 2;
 
         CProfilerArena* arena = cprofiler_.arena;
+        if (user_arena) {
+            arena = user_arena;
+        }
         char* result = (char*)arena + arena->pos;
 
         while (1) {
